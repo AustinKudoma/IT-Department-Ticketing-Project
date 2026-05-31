@@ -1,0 +1,154 @@
+===========================================
+  HELPDESK ENTERPRISE — HOW TO START & RUN
+===========================================
+
+  WHAT'S IN THE PACKAGE
+
+helpdesk-clean/
+  backend/        Node.js API server
+  frontend/
+    login.html    Shared login (choose portal here)
+    reset.html    Password reset page
+    worker/       Employee portal
+    admin/        Admin & Technician portal
+    shared/       CSS and JS shared files
+
+  DEFAULT ACCOUNTS (pre-seeded on first run)
+
+  ADMIN:
+    Email    : admin@company.com
+    Password : Admin@123
+
+  TECHNICIAN:
+    Email    : tech@company.com
+    Password : Tech@123
+
+  EMPLOYEE:
+    Email    : user@company.com
+    Password : User@123
+
+
+  STEP 1 — Install Node.js
+
+Download: https://nodejs.org  (choose LTS version)
+After installing, close and reopen Command Prompt.
+
+  STEP 2 — Configure the backend
+
+  1. Go to: helpdesk-clean\backend\
+  2. Copy .env.example  →  rename it to .env
+  3. Open .env in Notepad
+
+  Required changes:
+    JWT_SECRET   — change to any long random string
+    ADMIN_EMAIL  — your admin login email
+    ADMIN_PASSWORD — your admin password
+
+  Optional (enables real email delivery):
+    GMAIL_USER          — your Gmail address
+    GMAIL_APP_PASSWORD  — 16-char Gmail App Password
+      (Get it at: myaccount.google.com > Security
+       > 2-Step Verification > App Passwords)
+
+  Optional (enables AI features):
+    ANTHROPIC_API_KEY — from console.anthropic.com
+    (Without this key, AI still works using
+     built-in heuristics and fallback responses)
+
+  STEP 3 — Start the backend
+
+Open Command Prompt:
+
+  cd C:\Users\Austin\Desktop\Enterprise IT Department Ticketing-Sytem\backend (USE PATH AS PER YOUR PC)
+  npm install
+  npm start
+
+You should see:
+  [helpdesk] Server running on port 3000
+  [DB] Seeded: admin@company.com / Admin@123 ...
+
+Leave this window open.
+
+  STEP 4 — Open the frontend
+
+Open File Explorer and go to:
+  helpdesk-clean\frontend\
+
+Double-click  login.html
+
+You will see the portal selector screen.
+
+  HOW TO NAVIGATE THE PORTALS
+
+WORKER PORTAL (for employees):
+  - Select "Worker Portal" on login screen
+  - Log in with email + password
+  - Features: submit tickets, track status,
+    chat with support, rate resolutions,
+    view knowledge base, see assigned assets,
+    AI chatbot assistant, 2FA
+
+ADMIN / TECH PORTAL (for IT staff):
+  - Select "Admin / Tech Portal" on login screen
+  - Log in with admin or technician credentials
+  - Features: all tickets dashboard, kanban board,
+    assign tickets, manage users, manage assets,
+    write KB articles, audit logs, reports/charts,
+    live chat with users, internal notes, SLA tracking
+
+NOTE: Each portal enforces its own role.
+  An employee account cannot log into the admin portal
+  and vice versa.
+
+  VERIFY IT IS WORKING
+
+Open your browser and visit:
+  http://localhost:3000/health
+
+You should see:
+  {"status":"ok","uptime":...,"version":"4.0.0"}
+
+  STOPPING THE SERVER
+
+Go back to Command Prompt and press Ctrl + C
+
+  DOCKER (alternative — no Node install needed)
+
+Requirements: Docker Desktop (docker.com)
+
+  1. Copy .env.example to .env and fill it in
+  2. Open Command Prompt in helpdesk-clean\
+  3. Run:   docker compose up --build
+  4. Open:  http://localhost:8080/login.html
+
+  COMMON ISSUES
+
+"Cannot reach API" / blank screen
+  -> Backend is not running. Run npm start again.
+
+"Invalid email or password"
+  -> Use the exact seeded credentials above, or
+     check ADMIN_EMAIL and ADMIN_PASSWORD in .env
+
+OTP not arriving by email
+  -> The code is also printed in the terminal window.
+     Look for: [AUTH] OTP issued for ... : 123456
+
+"This account does not have worker access"
+  -> You're logging into the wrong portal.
+     Admins/techs use the Admin portal.
+     Employees use the Worker portal.
+
+"Port 3000 already in use"
+  -> Open .env, change PORT=3000 to PORT=3001.
+     Then open frontend\shared\utils.js, change
+     the API line to http://localhost:3001/api
+
+npm not found
+  -> Node.js not installed. Download from nodejs.org,
+     install, close and reopen Command Prompt.
+
+
+===============================================
+  Built by Austin Kudoma — HelpDesk Enterprise
+===============================================

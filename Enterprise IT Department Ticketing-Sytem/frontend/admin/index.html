@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>HelpDesk — Admin Portal</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <script src="../shared/utils.js"></script>
+  <style>
+    .kanban { display:flex; gap:12px; padding:16px; overflow-x:auto; flex:1; align-items:flex-start; }
+    .kanban-col { min-width:210px; background:var(--surface); border:1px solid var(--border); border-radius:10px; display:flex; flex-direction:column; max-height:calc(100vh - 200px); }
+    .kanban-col-hdr { padding:10px 14px; border-bottom:1px solid var(--border); font-size:12px; font-weight:600; display:flex; align-items:center; justify-content:space-between; }
+    .kanban-cards { overflow-y:auto; padding:10px; display:flex; flex-direction:column; gap:8px; flex:1; }
+    .kanban-card { background:var(--surface2); border:1px solid var(--border); border-radius:8px; padding:10px 12px; cursor:pointer; transition:all .12s; }
+    .kanban-card:hover { border-color:var(--accent); transform:translateY(-1px); }
+    .kc-title { font-size:13px; font-weight:500; margin-bottom:6px; }
+    .kc-meta { display:flex; gap:6px; flex-wrap:wrap; }
+    .user-row td { vertical-align:middle; }
+    .perf-card { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:16px; }
+    .perf-name { font-weight:600; font-size:14px; margin-bottom:8px; }
+    .perf-stat { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); margin-bottom:4px; }
+    .perf-val  { color:var(--text); font-weight:600; }
+  </style>
+</head>
+<body>
+<div class="app" id="app">
+
+  <div class="topbar">
+    <div class="logo">HELPDESK <span>/</span></div>
+    <span class="logo-role" style="background:var(--purple)">Admin</span>
+    <div class="divider-v"></div>
+    <div class="nav-tabs">
+      <button class="nav-tab active"  onclick="showView('dashboard',this)">Dashboard</button>
+      <button class="nav-tab"         onclick="showView('tickets',this)">All Tickets</button>
+      <button class="nav-tab"         onclick="showView('kanban',this)">Kanban</button>
+      <button class="nav-tab"         onclick="showView('users',this)">Users</button>
+      <button class="nav-tab"         onclick="showView('assets',this)">Assets</button>
+      <button class="nav-tab"         onclick="showView('kb-admin',this)">Knowledge Base</button>
+      <button class="nav-tab"         onclick="showView('audit',this)">Audit Logs</button>
+      <button class="nav-tab"         onclick="showView('reports',this)">Reports</button>
+    </div>
+    <div class="topbar-right">
+      <button class="notif-btn" onclick="toggleNotif()">🔔<span class="notif-badge" id="notif-count" style="display:none">0</span></button>
+      <div class="user-chip">
+        <div class="avatar" id="user-avatar" style="background:var(--purple)">?</div>
+        <span id="user-name"></span>
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="logout()">Sign out</button>
+    </div>
+  </div>
+
+  <div class="main-body">
+
+    <aside class="sidebar">
+      <div>
+        <div class="sidebar-label">Ticket Status</div>
+        <button class="sidebar-btn active" onclick="filterTickets('status','',this)">All <span class="sidebar-count" id="sc-all">0</span></button>
+        <button class="sidebar-btn" onclick="filterTickets('status','Open',this)">Open <span class="sidebar-count" id="sc-open">0</span></button>
+        <button class="sidebar-btn" onclick="filterTickets('status','Assigned',this)">Assigned <span class="sidebar-count" id="sc-assigned">0</span></button>
+        <button class="sidebar-btn" onclick="filterTickets('status','In Progress',this)">In Progress <span class="sidebar-count" id="sc-inprog">0</span></button>
+        <button class="sidebar-btn" onclick="filterTickets('status','Pending',this)">Pending <span class="sidebar-count" id="sc-pend">0</span></button>
+        <button class="sidebar-btn" onclick="filterTickets('status','Resolved',this)">Resolved <span class="sidebar-count" id="sc-res">0</span></button>
+        <button class="sidebar-btn" onclick="filterTickets('status','Closed',this)">Closed <span class="sidebar-count" id="sc-closed">0</span></button>
+        <button class="sidebar-btn" onclick="filterTickets('status','Reopened',this)">Reopened <span class="sidebar-count" id="sc-reopen">0</span></button>
+      </div>
+      <div>
+        <div class="sidebar-label">Priority</div>
+        <button class="sidebar-btn" onclick="filterTickets('priority','Critical',this)">🔴 Critical</button>
+        <button class="sidebar-btn" onclick="filterTickets('priority','High',this)">🟠 High</button>
+        <button class="sidebar-btn" onclick="filterTickets('priority','Medium',this)">🔵 Medium</button>
+        <button class="sidebar-btn" onclick="filterTickets('priority','Low',this)">🟢 Low</button>
+      </div>
+      <div>
+        <div class="sidebar-label">Category</div>
+        <button class="sidebar-btn" onclick="filterTickets('category','Hardware',this)">Hardware</button>
+        <button class="sidebar-btn" onclick="filterTickets('category','Software',this)">Software</button>
+        <button class="sidebar-btn" onclick="filterTickets('category','Network',this)">Network</button>
+        <button class="sidebar-btn" onclick="filterTickets('category','Accounts',this)">Accounts</button>
+        <button class="sidebar-btn" onclick="filterTickets('category','Security',this)">Security</button>
+      </div>
+      <div>
+        <div class="sidebar-label">Department</div>
+        <button class="sidebar-btn" onclick="filterTickets('department','IT',this)">IT</button>
+        <button class="sidebar-btn" onclick="filterTickets('department','HR',this)">HR</button>
+        <button class="sidebar-btn" onclick="filterTickets('department','Finance',this)">Finance</button>
+        <button class="sidebar-btn" onclick="filterTickets('department','Operations',this)">Operations</button>
+        <button class="sidebar-btn" onclick="filterTickets('department','Security',this)">Security</button>
+      </div>
+    </aside>
+
+    <div class="content" id="view-dashboard">
+      <div class="stats-grid" id="dash-stats" style="grid-template-columns:repeat(5,1fr)">
+        <div class="stat-card"><div class="stat-label">Total Tickets</div><div class="stat-val" id="ds-total">—</div></div>
+        <div class="stat-card"><div class="stat-label">Open</div><div class="stat-val" id="ds-open" style="color:var(--accent2)">—</div></div>
+        <div class="stat-card"><div class="stat-label">Critical</div><div class="stat-val" id="ds-critical" style="color:var(--danger)">—</div></div>
+        <div class="stat-card"><div class="stat-label">SLA Breached</div><div class="stat-val" id="ds-sla" style="color:var(--warn)">—</div></div>
+        <div class="stat-card"><div class="stat-label">Avg Resolution</div><div class="stat-val" id="ds-avg" style="color:var(--success)">—</div></div>
+      </div>
+      <div class="charts-grid" style="overflow-y:auto;flex:1">
+        <div class="chart-card"><h3>Tickets by Status</h3><canvas id="chart-status"></canvas></div>
+        <div class="chart-card"><h3>Tickets by Priority</h3><canvas id="chart-priority"></canvas></div>
+        <div class="chart-card"><h3>Tickets by Category</h3><canvas id="chart-category"></canvas></div>
+        <div class="chart-card"><h3>Technician Performance</h3><div id="perf-list" style="display:flex;flex-direction:column;gap:10px;max-height:220px;overflow-y:auto"></div></div>
+      </div>
+    </div>
+
+    <div class="content" id="view-tickets" style="display:none">
+      <div class="content-hdr">
+        <h1 id="tickets-heading">All Tickets</h1>
+        <div class="content-hdr-right">
+          <input class="search-input" id="ticket-search" placeholder="Search tickets…" oninput="renderAllTickets()">
+          <button class="btn btn-primary btn-sm" onclick="openOverlay('new-ticket-modal')">+ New Ticket</button>
+        </div>
+      </div>
+      <div style="overflow-y:auto;flex:1">
+        <table class="data-table">
+          <thead><tr><th>ID</th><th>Title</th><th>Category</th><th>Priority</th><th>Status</th><th>Assignee</th><th>SLA</th><th>Created</th><th>Actions</th></tr></thead>
+          <tbody id="all-ticket-tbody"></tbody>
+        </table>
+        <div id="all-tickets-empty" class="empty-state" style="display:none"><div class="empty-icon">📭</div><p>No tickets match your filters.</p></div>
+      </div>
+    </div>
+
+    <div class="content" id="view-kanban" style="display:none">
+      <div class="content-hdr"><h1>Kanban Board</h1></div>
+      <div class="kanban" id="kanban-board"></div>
+    </div>
+
+    <div class="content" id="view-users" style="display:none">
+      <div class="content-hdr">
+        <h1>User Management</h1>
+        <div class="content-hdr-right">
+          <button class="btn btn-primary btn-sm" onclick="openOverlay('new-user-modal')">+ Add User</button>
+        </div>
+      </div>
+      <div style="overflow-y:auto;flex:1">
+        <table class="data-table">
+          <thead><tr><th>Worker ID</th><th>Name</th><th>Email</th><th>Role</th><th>Department</th><th>Status</th><th>Last Login</th><th>Actions</th></tr></thead>
+          <tbody id="users-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="content" id="view-assets" style="display:none">
+      <div class="content-hdr">
+        <h1>Asset Management</h1>
+        <div class="content-hdr-right">
+          <button class="btn btn-primary btn-sm" onclick="openOverlay('new-asset-modal')">+ Add Asset</button>
+        </div>
+      </div>
+      <div style="overflow-y:auto;flex:1">
+        <table class="data-table">
+          <thead><tr><th>Name</th><th>Type</th><th>Serial</th><th>Department</th><th>Assigned To</th><th>Status</th><th>QR Code</th><th>Actions</th></tr></thead>
+          <tbody id="assets-tbody"></tbody>
+        </table>
+        <div id="assets-empty" class="empty-state" style="display:none"><div class="empty-icon">💻</div><p>No assets yet.</p></div>
+      </div>
+    </div>
+
+    <div class="content" id="view-kb-admin" style="display:none">
+      <div class="content-hdr">
+        <h1>Knowledge Base</h1>
+        <div class="content-hdr-right">
+          <button class="btn btn-primary btn-sm" onclick="openOverlay('new-article-modal')">+ New Article</button>
+        </div>
+      </div>
+      <div style="overflow-y:auto;flex:1;padding:16px">
+        <div id="kb-admin-list" style="display:flex;flex-direction:column;gap:10px"></div>
+      </div>
+    </div>
+
+    <div class="content" id="view-audit" style="display:none">
+      <div class="content-hdr"><h1>Audit Logs</h1></div>
+      <div style="overflow-y:auto;flex:1">
+        <table class="data-table">
+          <thead><tr><th>Time</th><th>Action</th><th>User</th><th>Ticket</th><th>Details</th></tr></thead>
+          <tbody id="audit-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="content" id="view-reports" style="display:none">
+      <div class="content-hdr"><h1>Reports & Analytics</h1></div>
+      <div class="charts-grid" style="overflow-y:auto;flex:1">
+        <div class="chart-card" style="grid-column:1/-1"><h3>Tickets by Department</h3><canvas id="chart-dept" style="max-height:180px"></canvas></div>
+        <div class="chart-card"><h3>Resolution Rate</h3><canvas id="chart-resolution"></canvas></div>
+        <div class="chart-card"><h3>SLA Compliance</h3><canvas id="chart-sla"></canvas></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="overlay" id="ticket-detail-modal" onclick="closeModal(event,'ticket-detail-modal')">
+  <div class="modal modal-lg" onclick="event.stopPropagation()">
+    <div class="modal-hdr">
+      <div><span id="td-shortid" class="ticket-id"></span><h2 id="td-title" style="margin-top:4px"></h2></div>
+      <button class="close-btn" onclick="closeOverlay('ticket-detail-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="detail-grid" id="td-meta"></div>
+      <div><div class="section-title">SLA</div><div id="td-sla"></div></div>
+      <div><div class="section-title">Description</div><div class="desc-block" id="td-desc"></div></div>
+      <!-- Update panel -->
+      <div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:16px">
+        <div class="section-title" style="margin-bottom:12px">Update Ticket</div>
+        <div class="field-3">
+          <div class="form-group"><label class="lbl">Status</label>
+            <select id="upd-status"><option>Open</option><option>Assigned</option><option>In Progress</option><option>Pending</option><option>Resolved</option><option>Closed</option><option>Reopened</option></select>
+          </div>
+          <div class="form-group"><label class="lbl">Priority</label>
+            <select id="upd-priority"><option>Low</option><option>Medium</option><option>High</option><option>Critical</option></select>
+          </div>
+          <div class="form-group"><label class="lbl">Assign To</label>
+            <select id="upd-assignee"><option value="">Unassigned</option></select>
+          </div>
+        </div>
+        <div style="margin-top:10px;display:flex;gap:8px">
+          <button class="btn btn-primary btn-sm" onclick="saveTicketUpdate()">Save Changes</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteTicketAdmin()">Delete Ticket</button>
+        </div>
+      </div>
+      <!-- Comments -->
+      <div>
+        <div class="section-title">Comments (<span id="td-ccount">0</span>)</div>
+        <div id="td-comments"></div>
+        <div style="display:flex;gap:8px;margin-top:8px;align-items:flex-end">
+          <div style="flex:1"><textarea id="td-comment" placeholder="Add comment…" rows="2" style="min-height:auto"></textarea></div>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer">
+              <input type="checkbox" id="is-internal"> Internal note
+            </label>
+            <button class="btn btn-ghost btn-sm" onclick="adminPostComment()">Post</button>
+          </div>
+        </div>
+      </div>
+      <!-- Attachments -->
+      <div>
+        <div class="section-title">Attachments (<span id="td-acount">0</span>)</div>
+        <div id="td-attachments"></div>
+      </div>
+      <!-- Activity timeline -->
+      <div>
+        <div class="section-title">Activity Timeline</div>
+        <div id="td-activity"></div>
+      </div>
+      <!-- Live chat -->
+      <div>
+        <div class="section-title">Live Chat</div>
+        <div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;overflow:hidden">
+          <div class="chat-window">
+            <div class="chat-messages" id="admin-chat-msgs"></div>
+            <div class="chat-input-row" style="border-top:1px solid var(--border)">
+              <input type="text" id="admin-chat-input" placeholder="Send a message to the user…" onkeydown="if(event.key==='Enter')adminSendChat()">
+              <button class="btn btn-primary btn-sm" onclick="adminSendChat()">Send</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="new-ticket-modal" onclick="closeModal(event,'new-ticket-modal')">
+  <div class="modal" onclick="event.stopPropagation()">
+    <div class="modal-hdr"><h2>Create Ticket</h2><button class="close-btn" onclick="closeOverlay('new-ticket-modal')">✕</button></div>
+    <div class="modal-body">
+      <div class="form-group"><label class="lbl">Title *</label><input type="text" id="nt-title" placeholder="Issue summary" maxlength="200"></div>
+      <div class="form-group"><label class="lbl">Description *</label><textarea id="nt-desc" rows="4"></textarea></div>
+      <div class="field-2">
+        <div class="form-group"><label class="lbl">Category</label><select id="nt-cat"><option>Hardware</option><option>Software</option><option>Network</option><option>Accounts</option><option>Security</option></select></div>
+        <div class="form-group"><label class="lbl">Priority</label><select id="nt-pri"><option>Low</option><option selected>Medium</option><option>High</option><option>Critical</option></select></div>
+      </div>
+      <div class="form-group"><label class="lbl">Department</label><select id="nt-dept"><option>IT</option><option>HR</option><option>Finance</option><option>Operations</option><option>Security</option></select></div>
+      <div id="nt-err" class="error-msg" style="display:none"></div>
+    </div>
+    <div class="modal-ftr"><button class="btn btn-ghost" onclick="closeOverlay('new-ticket-modal')">Cancel</button><button class="btn btn-primary" onclick="adminCreateTicket()">Create Ticket</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="new-user-modal" onclick="closeModal(event,'new-user-modal')">
+  <div class="modal modal-sm" onclick="event.stopPropagation()">
+    <div class="modal-hdr"><h2>Add User</h2><button class="close-btn" onclick="closeOverlay('new-user-modal')">✕</button></div>
+    <div class="modal-body">
+      <div class="form-group"><label class="lbl">Full Name *</label><input type="text" id="nu-name"></div>
+      <div class="form-group"><label class="lbl">Email *</label><input type="email" id="nu-email"></div>
+      <div class="form-group"><label class="lbl">Password *</label><input type="password" id="nu-pass" placeholder="Min 8 characters"></div>
+      <div class="field-2">
+        <div class="form-group"><label class="lbl">Role</label><select id="nu-role"><option value="user">User / Employee</option><option value="technician">Technician</option><option value="admin">Admin</option></select></div>
+        <div class="form-group"><label class="lbl">Department</label><select id="nu-dept"><option>IT</option><option>HR</option><option>Finance</option><option>Operations</option><option>Security</option></select></div>
+      </div>
+      <div class="form-group"><label class="lbl">Worker ID *</label><input type="text" id="nu-wid" placeholder="e.g. EMP-005"></div>
+      <div id="nu-err" class="error-msg" style="display:none"></div>
+    </div>
+    <div class="modal-ftr"><button class="btn btn-ghost" onclick="closeOverlay('new-user-modal')">Cancel</button><button class="btn btn-primary" onclick="createUser()">Add User</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="new-asset-modal" onclick="closeModal(event,'new-asset-modal')">
+  <div class="modal modal-sm" onclick="event.stopPropagation()">
+    <div class="modal-hdr"><h2>Add Asset</h2><button class="close-btn" onclick="closeOverlay('new-asset-modal')">✕</button></div>
+    <div class="modal-body">
+      <div class="form-group"><label class="lbl">Name *</label><input type="text" id="na-name" placeholder="e.g. Dell Laptop XPS-15"></div>
+      <div class="field-2">
+        <div class="form-group"><label class="lbl">Type</label><select id="na-type"><option>Computer</option><option>Printer</option><option>Router</option><option>Monitor</option><option>Phone</option><option>Other</option></select></div>
+        <div class="form-group"><label class="lbl">Department</label><select id="na-dept"><option>IT</option><option>HR</option><option>Finance</option><option>Operations</option><option>Security</option></select></div>
+      </div>
+      <div class="form-group"><label class="lbl">Serial Number</label><input type="text" id="na-serial"></div>
+      <div class="form-group"><label class="lbl">Assign To User</label><select id="na-user"><option value="">Unassigned</option></select></div>
+      <div id="na-err" class="error-msg" style="display:none"></div>
+    </div>
+    <div class="modal-ftr"><button class="btn btn-ghost" onclick="closeOverlay('new-asset-modal')">Cancel</button><button class="btn btn-primary" onclick="createAsset()">Add Asset</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="new-article-modal" onclick="closeModal(event,'new-article-modal')">
+  <div class="modal" onclick="event.stopPropagation()">
+    <div class="modal-hdr"><h2 id="article-modal-title">New Article</h2><button class="close-btn" onclick="closeOverlay('new-article-modal')">✕</button></div>
+    <div class="modal-body">
+      <div class="form-group"><label class="lbl">Title *</label><input type="text" id="art-title"></div>
+      <div class="form-group"><label class="lbl">Category</label><select id="art-cat"><option>Hardware</option><option>Software</option><option>Network</option><option>Accounts</option><option>Security</option><option>General</option></select></div>
+      <div class="form-group"><label class="lbl">Content *</label><textarea id="art-body" rows="8" placeholder="Write your article…"></textarea></div>
+      <div class="form-group"><label class="lbl">Tags (comma-separated)</label><input type="text" id="art-tags" placeholder="password, reset, login"></div>
+    </div>
+    <div class="modal-ftr"><button class="btn btn-ghost" onclick="closeOverlay('new-article-modal')">Cancel</button><button class="btn btn-primary" onclick="saveArticle()">Save Article</button></div>
+  </div>
+</div>
+
+<div class="notif-panel" id="notif-panel">
+  <div class="notif-panel-hdr"><span style="font-size:14px;font-weight:600">Notifications</span><button class="btn btn-ghost btn-xs" onclick="markAllRead()">Mark all read</button></div>
+  <div class="notif-list" id="notif-list"></div>
+</div>
+
+<div class="footer">Admin Portal · Built by <strong style="color:var(--text);margin-left:4px">Austin Kudoma</strong></div>
+<div class="toast-container" id="toasts"></div>
+
+<script>
+loadSession();
+const user = getUser();
+if (!user || !['admin','technician'].includes(user.role)) { window.location.href = '../login.html'; }
+
+document.getElementById('user-name').textContent = user.name;
+document.getElementById('user-avatar').textContent = user.name.charAt(0).toUpperCase();
+
+connectSocket();
+const socket = getSocket();
+if (socket) socket.on('chat:message', msg => renderAdminChatMsg(msg));
+
+let allTickets = [], allUsers = [], allAssets = [], technicianList = [];
+let ticketFilter = { key: 'status', val: '' };
+let currentTicketId = null;
+let editingArticleId = null;
+let charts = {};
+
+showView('dashboard', null);
+Promise.all([loadDashboard(), loadUsers(), loadTechList()]);
+loadNotifications();
+
+function showView(name, btn) {
+  document.querySelectorAll('.content').forEach(c => c.style.display = 'none');
+  document.getElementById('view-' + name).style.display = 'flex';
+  document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  if (name === 'dashboard')  loadDashboard();
+  if (name === 'tickets')    { loadAllTickets(); }
+  if (name === 'kanban')     loadKanban();
+  if (name === 'users')      loadUsers();
+  if (name === 'assets')     loadAssets();
+  if (name === 'kb-admin')   loadKBAdmin();
+  if (name === 'audit')      loadAudit();
+  if (name === 'reports')    loadReports();
+}
+
+async function loadDashboard() {
+  const stats = await apiGet('/tickets/stats');
+  if (!stats) return;
+  document.getElementById('ds-total').textContent    = stats.total;
+  document.getElementById('ds-open').textContent     = (stats.byStatus.Open || 0) + (stats.byStatus.Assigned || 0);
+  document.getElementById('ds-critical').textContent = stats.byPriority.Critical || 0;
+  document.getElementById('ds-sla').textContent      = stats.slaBreached || 0;
+  document.getElementById('ds-avg').textContent      = stats.avgResolutionHours ? stats.avgResolutionHours + 'h' : '—';
+  updateSidebarCounts(stats.byStatus);
+  drawChart('chart-status',   'doughnut', stats.byStatus);
+  drawChart('chart-priority', 'doughnut', stats.byPriority);
+  drawChart('chart-category', 'bar',      stats.byCategory);
+  await renderPerformance();
+}
+
+function updateSidebarCounts(bs) {
+  document.getElementById('sc-all').textContent      = Object.values(bs).reduce((a,b)=>a+b,0);
+  document.getElementById('sc-open').textContent     = bs.Open || 0;
+  document.getElementById('sc-assigned').textContent = bs.Assigned || 0;
+  document.getElementById('sc-inprog').textContent   = bs['In Progress'] || 0;
+  document.getElementById('sc-pend').textContent     = bs.Pending || 0;
+  document.getElementById('sc-res').textContent      = bs.Resolved || 0;
+  document.getElementById('sc-closed').textContent   = bs.Closed || 0;
+  document.getElementById('sc-reopen').textContent   = bs.Reopened || 0;
+}
+
+const CHART_COLORS = ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#f97316'];
+function drawChart(canvasId, type, dataObj) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  if (charts[canvasId]) charts[canvasId].destroy();
+  const labels = Object.keys(dataObj);
+  const values = Object.values(dataObj);
+  charts[canvasId] = new Chart(canvas, {
+    type,
+    data: { labels, datasets: [{ data: values, backgroundColor: CHART_COLORS, borderColor: 'transparent', borderRadius: type==='bar'?4:0 }] },
+    options: {
+      plugins: { legend: { labels: { color: '#94a3b8', font: { family: 'Calibri' } } } },
+      scales: type==='bar' ? { x: { ticks: { color: '#94a3b8' }, grid: { color: '#252b3b' } }, y: { ticks: { color: '#94a3b8' }, grid: { color: '#252b3b' } } } : {},
+      responsive: true, maintainAspectRatio: true
+    }
+  });
+}
+
+async function renderPerformance() {
+  const techs = await apiGet('/users/technicians/list');
+  if (!techs) return;
+  const allTix = await apiGet('/tickets?limit=500');
+  const tixArr = allTix?.items || [];
+  document.getElementById('perf-list').innerHTML = techs.map(t => {
+    const mine = tixArr.filter(x => x.assignedTo === t.id);
+    const resolved = mine.filter(x => x.status === 'Resolved').length;
+    const avg = mine.filter(x=>x.resolvedAt).reduce((s,x)=>s+(new Date(x.resolvedAt)-new Date(x.createdAt)),0) / (resolved || 1) / 3600000;
+    return `<div class="perf-card">
+      <div class="perf-name">${esc(t.name)} <span class="tag">${esc(t.department)}</span></div>
+      <div class="perf-stat"><span>Open assigned</span><span class="perf-val">${t.assignedCount}</span></div>
+      <div class="perf-stat"><span>Resolved</span><span class="perf-val">${resolved}</span></div>
+      <div class="perf-stat"><span>Avg resolution</span><span class="perf-val">${resolved ? avg.toFixed(1)+'h' : '—'}</span></div>
+    </div>`;
+  }).join('');
+}
+
+async function loadAllTickets() {
+  const data = await apiGet('/tickets?limit=500');
+  if (!data) return;
+  allTickets = data.items || [];
+  renderAllTickets();
+}
+
+function filterTickets(key, val, btn) {
+  ticketFilter = { key, val };
+  document.querySelectorAll('.sidebar-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderAllTickets();
+  if (document.getElementById('view-tickets').style.display !== 'none') return;
+  showView('tickets', document.querySelectorAll('.nav-tab')[1]);
+  document.querySelectorAll('.nav-tab')[1].classList.add('active');
+}
+
+function renderAllTickets() {
+  let items = [...allTickets];
+  if (ticketFilter.val) items = items.filter(t => t[ticketFilter.key] === ticketFilter.val);
+  const q = document.getElementById('ticket-search')?.value?.toLowerCase() || '';
+  if (q) items = items.filter(t => t.title.toLowerCase().includes(q) || t.shortId.toLowerCase().includes(q) || (t.submitterName||'').toLowerCase().includes(q));
+  document.getElementById('tickets-heading').textContent = ticketFilter.val ? ticketFilter.val + ' Tickets' : 'All Tickets';
+  const tbody = document.getElementById('all-ticket-tbody');
+  const empty = document.getElementById('all-tickets-empty');
+  if (!items.length) { tbody.innerHTML = ''; empty.style.display = 'block'; return; }
+  empty.style.display = 'none';
+  tbody.innerHTML = items.map(t => `
+    <tr onclick="openTicketDetail('${t.id}')">
+      <td><span class="ticket-id">${esc(t.shortId)}</span></td>
+      <td class="ticket-title-cell"><div class="t">${esc(t.title)}</div><div class="d">${esc(t.submitterName||'')}</div></td>
+      <td>${typePill(t.category)}</td>
+      <td>${priorityPill(t.priority)}</td>
+      <td>${statusPill(t.status)}${t.escalated?'<span class="pill sla-breach" style="margin-left:4px">ESC</span>':''}</td>
+      <td style="font-size:12px">${t.assigneeName ? esc(t.assigneeName) : '<span style="color:var(--muted)">—</span>'}</td>
+      <td>${renderSLAMini(t)}</td>
+      <td class="time-ago">${timeAgo(t.createdAt)}</td>
+      <td onclick="event.stopPropagation()">
+        <select onchange="quickStatus(event,'${t.id}')" style="font-size:11px;padding:3px 6px;background:var(--surface2);border:1px solid var(--border);border-radius:4px;color:var(--text)">
+          ${['Open','Assigned','In Progress','Pending','Resolved','Closed','Reopened'].map(s=>`<option ${s===t.status?'selected':''}>${s}</option>`).join('')}
+        </select>
+      </td>
+    </tr>`).join('');
+}
+
+function renderSLAMini(t) {
+  if (!t.sla?.resolutionDeadline || ['Resolved','Closed'].includes(t.status)) return '<span style="color:var(--muted);font-size:11px">—</span>';
+  const pct = slaPercent(t.sla.resolutionDeadline, t.createdAt);
+  const col = slaColor(pct);
+  return `<div style="width:70px"><div class="sla-bar"><div class="sla-fill" style="width:${pct}%;background:${col}"></div></div><div style="font-size:10px;color:${col};margin-top:2px">${pct}%</div></div>`;
+}
+
+async function quickStatus(e, id) {
+  const status = e.target.value;
+  await apiPatch('/tickets/' + id, { status });
+  toast('Status updated', 'success');
+  loadAllTickets();
+  loadDashboard();
+}
+
+async function openTicketDetail(id) {
+  currentTicketId = id;
+  const t = await apiGet('/tickets/' + id);
+  if (!t) return;
+
+  document.getElementById('td-shortid').textContent = t.shortId;
+  document.getElementById('td-title').textContent   = t.title;
+  document.getElementById('td-desc').textContent    = t.description;
+  document.getElementById('upd-status').value       = t.status;
+  document.getElementById('upd-priority').value     = t.priority;
+
+  document.getElementById('td-meta').innerHTML = `
+    <div class="detail-item"><div class="lbl2">Status</div>${statusPill(t.status)}</div>
+    <div class="detail-item"><div class="lbl2">Priority</div>${priorityPill(t.priority)}</div>
+    <div class="detail-item"><div class="lbl2">Category</div>${typePill(t.category)}</div>
+    <div class="detail-item"><div class="lbl2">Department</div>${esc(t.department)}</div>
+    <div class="detail-item"><div class="lbl2">Reporter</div>${esc(t.submitterName||'—')}</div>
+    <div class="detail-item"><div class="lbl2">Assigned To</div>${t.assigneeName||'<span style="color:var(--muted)">Unassigned</span>'}
+    ${t.escalated?'<br><span class="pill sla-breach" style="margin-top:4px">ESCALATED</span>':''}</div>
+    <div class="detail-item"><div class="lbl2">Created</div><span class="time-ago">${fmtDate(t.createdAt)}</span></div>
+    <div class="detail-item"><div class="lbl2">Rating</div>${t.rating ? '★'.repeat(t.rating)+'☆'.repeat(5-t.rating) : '<span style="color:var(--muted)">Not rated</span>'}</div>`;
+
+  document.getElementById('td-sla').innerHTML = t.sla ? `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:12px">
+      <div style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:10px">
+        <div style="color:var(--muted);margin-bottom:4px">Response Deadline</div>
+        <div>${fmtDate(t.sla.responseDeadline)}</div>
+        ${t.slaResponseBreached?'<span class="pill sla-breach">BREACHED</span>':''}
+      </div>
+      <div style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:10px">
+        <div style="color:var(--muted);margin-bottom:4px">Resolution Deadline</div>
+        <div>${fmtDate(t.sla.resolutionDeadline)}</div>
+        ${t.slaBreached?'<span class="pill sla-breach">BREACHED</span>':''}
+      </div>
+    </div>` : '<span style="color:var(--muted);font-size:13px">No SLA data</span>';
+
+  const sel = document.getElementById('upd-assignee');
+  sel.innerHTML = '<option value="">Unassigned</option>' + technicianList.map(tech =>
+    `<option value="${tech.id}" ${t.assignedTo===tech.id?'selected':''}>${esc(tech.name)} (${tech.assignedCount} open)</option>`
+  ).join('');
+
+  renderAdminComments(t.comments || []);
+
+  document.getElementById('td-acount').textContent = (t.attachments||[]).length;
+  document.getElementById('td-attachments').innerHTML = (t.attachments||[]).map(a =>
+    `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px">
+      <span>📎</span><span>${esc(a.originalName)}</span>
+      <span style="color:var(--muted)">${(a.size/1024).toFixed(1)}KB</span>
+      <a href="http://localhost:3000/uploads/${a.filename}" target="_blank" class="btn btn-ghost btn-xs" style="margin-left:auto">Download</a>
+    </div>`).join('') || '<span style="color:var(--muted);font-size:12px">No attachments</span>';
+
+  document.getElementById('td-activity').innerHTML = (t.activity||[]).map(a =>
+    `<div class="activity-item"><div class="activity-dot"></div><div><b>${esc(a.userName)}</b> — ${esc(a.action.replace(/_/g,' '))} <span class="time-ago">${timeAgo(a.createdAt)}</span></div></div>`
+  ).join('') || '<span style="color:var(--muted);font-size:12px">No activity</span>';
+
+  document.getElementById('admin-chat-msgs').innerHTML = '';
+  if (socket) {
+    socket.emit('join:ticket', t.id);
+    socket.emit('chat:history', t.id, msgs => msgs.forEach(renderAdminChatMsg));
+  }
+
+  openOverlay('ticket-detail-modal');
+}
+
+function renderAdminComments(comments) {
+  document.getElementById('td-ccount').textContent = comments.length;
+  document.getElementById('td-comments').innerHTML = comments.map(c => `
+    <div class="comment-item ${c.isInternal?'internal':''}">
+      <div class="comment-meta">
+        <span>${esc(c.author||c.authorId)}</span>
+        ${c.isInternal?'<span class="pill" style="background:rgba(139,92,246,.15);color:#a78bfa;border:1px solid rgba(139,92,246,.3);font-size:9px">Internal</span>':''}
+        <span>${timeAgo(c.createdAt)}</span>
+      </div>
+      <div class="comment-body">${esc(c.body)}</div>
+    </div>`).join('') || '<span style="color:var(--muted);font-size:12px">No comments yet.</span>';
+}
+
+async function saveTicketUpdate() {
+  const status     = document.getElementById('upd-status').value;
+  const priority   = document.getElementById('upd-priority').value;
+  const assignedTo = document.getElementById('upd-assignee').value || null;
+  const res = await apiPatch('/tickets/' + currentTicketId, { status, priority, assignedTo });
+  if (res?.ok) { toast('Ticket updated', 'success'); loadAllTickets(); loadDashboard(); openTicketDetail(currentTicketId); }
+  else toast('Update failed', 'error');
+}
+
+async function deleteTicketAdmin() {
+  if (!confirm('Delete this ticket permanently?')) return;
+  const res = await apiDelete('/tickets/' + currentTicketId);
+  if (res?.ok) { toast('Ticket deleted', 'success'); closeOverlay('ticket-detail-modal'); loadAllTickets(); loadDashboard(); }
+}
+
+async function adminPostComment() {
+  const body       = document.getElementById('td-comment').value.trim();
+  const isInternal = document.getElementById('is-internal').checked;
+  if (!body) return;
+  const res = await apiPost('/tickets/' + currentTicketId + '/comments', { body, isInternal });
+  if (res?.ok) {
+    document.getElementById('td-comment').value = '';
+    document.getElementById('is-internal').checked = false;
+    const t = await apiGet('/tickets/' + currentTicketId);
+    if (t) renderAdminComments(t.comments || []);
+    toast('Comment posted', 'success');
+  }
+}
+
+function adminSendChat() {
+  const body = document.getElementById('admin-chat-input').value.trim();
+  if (!body || !socket) return;
+  socket.emit('chat:message', { ticketId: currentTicketId, body });
+  document.getElementById('admin-chat-input').value = '';
+}
+function renderAdminChatMsg(msg) {
+  const mine = msg.senderId === user.id;
+  const el = document.createElement('div');
+  el.className = `chat-msg ${mine ? 'mine' : 'theirs'}`;
+  el.innerHTML = `<div class="chat-sender">${mine ? 'You' : esc(msg.senderName) + ' ('+msg.senderRole+')'}</div>${esc(msg.body)}`;
+  const container = document.getElementById('admin-chat-msgs');
+  if (container) { container.appendChild(el); container.scrollTop = container.scrollHeight; }
+}
+
+async function adminCreateTicket() {
+  const title = document.getElementById('nt-title').value.trim();
+  const desc  = document.getElementById('nt-desc').value.trim();
+  if (!title || desc.length < 10) { document.getElementById('nt-err').textContent = 'Fill in all fields correctly.'; document.getElementById('nt-err').style.display='block'; return; }
+  const res = await apiPost('/tickets', { title, description: desc, category: document.getElementById('nt-cat').value, priority: document.getElementById('nt-pri').value, department: document.getElementById('nt-dept').value });
+  if (res?.ok) { toast('Ticket created', 'success'); closeOverlay('new-ticket-modal'); loadAllTickets(); loadDashboard(); }
+}
+
+async function loadKanban() {
+  const data = await apiGet('/tickets?limit=500');
+  if (!data) return;
+  const COLS = ['Open','Assigned','In Progress','Pending','Resolved','Closed'];
+  const board = document.getElementById('kanban-board');
+  board.innerHTML = COLS.map(status => {
+    const cards = data.items.filter(t => t.status === status);
+    return `<div class="kanban-col">
+      <div class="kanban-col-hdr"><span>${status}</span><span style="background:var(--surface3);padding:2px 8px;border-radius:10px;font-size:11px">${cards.length}</span></div>
+      <div class="kanban-cards">${cards.map(t => `
+        <div class="kanban-card" onclick="openTicketDetail('${t.id}')">
+          <div class="kc-title">${esc(t.title)}</div>
+          <div class="kc-meta">${typePill(t.category)}${priorityPill(t.priority)}</div>
+          <div style="font-size:11px;color:var(--muted);margin-top:6px">${t.assigneeName||'Unassigned'} · ${timeAgo(t.createdAt)}</div>
+        </div>`).join('')}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function loadUsers() {
+  const data = await apiGet('/users');
+  if (!data) return;
+  allUsers = data;
+  const tbody = document.getElementById('users-tbody');
+  if (!tbody) return;
+  tbody.innerHTML = data.map(u => `
+    <tr class="user-row">
+      <td style="font-family:var(--mono);font-size:12px">${esc(u.workerId)}</td>
+      <td>${esc(u.name)}</td>
+      <td style="color:var(--muted)">${esc(u.email)}</td>
+      <td><span class="pill" style="${u.role==='admin'?'background:rgba(139,92,246,.15);color:#a78bfa;border:1px solid rgba(139,92,246,.3)':u.role==='technician'?'background:rgba(59,130,246,.12);color:#60a5fa;border:1px solid rgba(59,130,246,.25)':'background:var(--surface2);color:var(--muted);border:1px solid var(--border)'}">${esc(u.role)}</span></td>
+      <td>${esc(u.department)}</td>
+      <td><span class="pill ${u.status==='active'?'p-Resolved':'p-Closed'}">${esc(u.status)}</span></td>
+      <td class="time-ago">${timeAgo(u.lastLogin)}</td>
+      <td style="display:flex;gap:6px">
+        <button class="btn btn-warn btn-xs" onclick="toggleUserStatus('${u.id}','${u.status==='active'?'inactive':'active'}')">${u.status==='active'?'Deactivate':'Activate'}</button>
+        ${u.role !== 'admin' ? `<button class="btn btn-danger btn-xs" onclick="deleteUser('${u.id}')">Delete</button>` : ''}
+      </td>
+    </tr>`).join('');
+}
+
+async function loadTechList() {
+  technicianList = await apiGet('/users/technicians/list') || [];
+}
+
+async function createUser() {
+  const payload = { name: document.getElementById('nu-name').value.trim(), email: document.getElementById('nu-email').value.trim(), password: document.getElementById('nu-pass').value, role: document.getElementById('nu-role').value, department: document.getElementById('nu-dept').value, workerId: document.getElementById('nu-wid').value.trim() };
+  const errEl = document.getElementById('nu-err');
+  errEl.style.display = 'none';
+  const res = await apiPost('/users', payload);
+  if (!res) return;
+  if (!res.ok) { const d = await res.json(); errEl.textContent = d.error || 'Failed'; errEl.style.display='block'; return; }
+  toast('User created', 'success'); closeOverlay('new-user-modal'); loadUsers(); loadTechList();
+}
+
+async function toggleUserStatus(id, status) {
+  await apiPatch('/users/' + id, { status });
+  toast('User updated', 'success'); loadUsers();
+}
+
+async function deleteUser(id) {
+  if (!confirm('Delete this user?')) return;
+  const res = await apiDelete('/users/' + id);
+  if (res?.ok) { toast('User deleted', 'success'); loadUsers(); }
+}
+
+async function loadAssets() {
+  const data = await apiGet('/assets');
+  if (!data) return;
+  allAssets = data;
+  const tbody = document.getElementById('assets-tbody');
+  const empty = document.getElementById('assets-empty');
+  if (!data.length) { tbody.innerHTML=''; empty.style.display='block'; return; }
+  empty.style.display='none';
+  tbody.innerHTML = data.map(a => `
+    <tr>
+      <td style="font-weight:500">${esc(a.name)}</td>
+      <td>${esc(a.type)}</td>
+      <td style="font-size:12px;color:var(--muted)">${esc(a.serial||'—')}</td>
+      <td>${esc(a.department)}</td>
+      <td>${a.assignedName ? esc(a.assignedName) : '<span style="color:var(--muted)">—</span>'}</td>
+      <td><span class="pill ${a.status==='active'?'p-Resolved':'p-Closed'}">${esc(a.status)}</span></td>
+      <td style="font-size:11px;color:var(--muted);font-family:var(--mono)">${esc(a.qrCode)}</td>
+      <td><button class="btn btn-danger btn-xs" onclick="deleteAsset('${a.id}')">Remove</button></td>
+    </tr>`).join('');
+  const sel = document.getElementById('na-user');
+  sel.innerHTML = '<option value="">Unassigned</option>' + allUsers.map(u => `<option value="${u.id}">${esc(u.name)} (${esc(u.department)})</option>`).join('');
+}
+
+async function createAsset() {
+  const payload = { name: document.getElementById('na-name').value.trim(), type: document.getElementById('na-type').value, department: document.getElementById('na-dept').value, serial: document.getElementById('na-serial').value.trim(), assignedTo: document.getElementById('na-user').value || null };
+  const errEl = document.getElementById('na-err');
+  errEl.style.display='none';
+  if (!payload.name) { errEl.textContent='Name is required'; errEl.style.display='block'; return; }
+  const res = await apiPost('/assets', payload);
+  if (res?.ok) { toast('Asset added','success'); closeOverlay('new-asset-modal'); loadAssets(); }
+  else { const d=await res.json(); errEl.textContent=d.error||'Failed'; errEl.style.display='block'; }
+}
+
+async function deleteAsset(id) {
+  if (!confirm('Remove this asset?')) return;
+  await apiDelete('/assets/'+id);
+  toast('Asset removed','success'); loadAssets();
+}
+
+async function loadKBAdmin() {
+  const data = await apiGet('/kb');
+  const list = document.getElementById('kb-admin-list');
+  if (!data?.length) { list.innerHTML='<div class="empty-state"><div class="empty-icon">📚</div><p>No articles yet.</p></div>'; return; }
+  list.innerHTML = data.map(a => `
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px;display:flex;gap:16px;align-items:flex-start">
+      <div style="flex:1">
+        <div style="font-weight:600;font-size:14px;margin-bottom:6px">${esc(a.title)}</div>
+        <div style="display:flex;gap:8px;margin-bottom:8px">${typePill(a.category)}</div>
+        <div style="color:var(--muted);font-size:13px">${esc(a.body.slice(0,150))}…</div>
+        <div class="time-ago" style="margin-top:8px">by ${esc(a.authorName)} · ${timeAgo(a.createdAt)}</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-shrink:0">
+        <button class="btn btn-ghost btn-sm" onclick="editArticle('${a.id}')">Edit</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteArticle('${a.id}')">Delete</button>
+      </div>
+    </div>`).join('');
+}
+
+async function editArticle(id) {
+  const a = await apiGet('/kb/'+id);
+  if (!a) return;
+  editingArticleId = id;
+  document.getElementById('article-modal-title').textContent = 'Edit Article';
+  document.getElementById('art-title').value = a.title;
+  document.getElementById('art-cat').value   = a.category;
+  document.getElementById('art-body').value  = a.body;
+  document.getElementById('art-tags').value  = (a.tags||[]).join(', ');
+  openOverlay('new-article-modal');
+}
+
+async function saveArticle() {
+  const payload = { title: document.getElementById('art-title').value.trim(), category: document.getElementById('art-cat').value, body: document.getElementById('art-body').value.trim(), tags: document.getElementById('art-tags').value.split(',').map(t=>t.trim()).filter(Boolean) };
+  if (!payload.title || !payload.body) { toast('Title and body required','error'); return; }
+  let res;
+  if (editingArticleId) res = await apiPatch('/kb/'+editingArticleId, payload);
+  else                  res = await apiPost('/kb', payload);
+  if (res?.ok) { toast('Article saved','success'); closeOverlay('new-article-modal'); editingArticleId=null; document.getElementById('article-modal-title').textContent='New Article'; loadKBAdmin(); }
+  else toast('Save failed','error');
+}
+
+async function deleteArticle(id) {
+  if (!confirm('Delete this article?')) return;
+  await apiDelete('/kb/'+id);
+  toast('Article deleted','success'); loadKBAdmin();
+}
+
+async function loadAudit() {
+  const data = await apiGet('/users/audit-logs');
+  if (!data) return;
+  document.getElementById('audit-tbody').innerHTML = data.map(l => `
+    <tr>
+      <td class="time-ago">${fmtDate(l.createdAt)}</td>
+      <td><span class="tag">${esc(l.action.replace(/_/g,' '))}</span></td>
+      <td style="font-size:12px">${esc(l.userId||'system')}</td>
+      <td style="font-size:12px;color:var(--muted)">${l.ticketId ? l.ticketId.slice(0,8)+'…' : '—'}</td>
+      <td style="font-size:11px;color:var(--muted)">${JSON.stringify(l.meta||{})}</td>
+    </tr>`).join('');
+}
+
+async function loadReports() {
+  const stats = await apiGet('/tickets/stats');
+  if (!stats) return;
+  drawChart('chart-dept', 'bar', stats.byDept || {});
+  const resolved = stats.byStatus?.Resolved || 0;
+  const closed   = stats.byStatus?.Closed   || 0;
+  const open     = stats.total - resolved - closed;
+  drawChart('chart-resolution', 'doughnut', { Resolved: resolved, Closed: closed, 'In Progress': open });
+  const breached = stats.slaBreached || 0;
+  const met      = stats.total - breached;
+  drawChart('chart-sla', 'doughnut', { 'SLA Met': met, 'SLA Breached': breached });
+}
+
+async function loadNotifications() {
+  const data = await apiGet('/notifications');
+  if (!data) return;
+  const unread = data.filter(n=>!n.read).length;
+  const badge  = document.getElementById('notif-count');
+  badge.textContent = unread;
+  badge.style.display = unread ? 'flex' : 'none';
+  document.getElementById('notif-list').innerHTML = data.map(n => `
+    <div class="notif-item ${n.read?'':'unread'}" onclick="readNotif('${n.id}')">
+      <div>${esc(n.message)}</div>
+      <div class="notif-time">${timeAgo(n.createdAt)}</div>
+    </div>`).join('') || '<div style="padding:20px;color:var(--muted);text-align:center;font-size:13px">No notifications</div>';
+}
+async function readNotif(id)  { await apiPatch('/notifications/'+id+'/read',{}); loadNotifications(); }
+async function markAllRead()  { await apiPatch('/notifications/read-all',{}); loadNotifications(); document.getElementById('notif-panel').classList.remove('open'); }
+function toggleNotif() { document.getElementById('notif-panel').classList.toggle('open'); loadNotifications(); }
+
+function closeModal(e,id) { if(e.target===document.getElementById(id)) closeOverlay(id); }
+function closeOverlay(id)  { document.getElementById(id).classList.remove('open'); }
+function openOverlay(id)   { document.getElementById(id).classList.add('open'); }
+function logout()          { clearSession(); window.location.href='../login.html'; }
+</script>
+</body>
+</html>

@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>HelpDesk — Sign In</title>
+  <link rel="stylesheet" href="shared/style.css">
+  <style>
+    .portal-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
+    .portal-card { border: 2px solid var(--border); border-radius: 10px; padding: 14px; cursor: pointer; transition: all .15s; text-align: center; }
+    .portal-card:hover { border-color: var(--accent); background: var(--surface2); }
+    .portal-card.selected { border-color: var(--accent); background: rgba(59,130,246,.08); }
+    .portal-card .icon { font-size: 26px; margin-bottom: 6px; }
+    .portal-card .portal-name { font-size: 13px; font-weight: 600; }
+    .portal-card .portal-desc { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .otp-row { justify-content: center; }
+  </style>
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-logo">HELPDESK <span>/ enterprise</span></div>
+
+    <div class="auth-step active" id="step-portal">
+      <div>
+        <h2>Welcome back</h2>
+        <p class="sub">Choose your portal to sign in</p>
+      </div>
+      <div class="portal-cards">
+        <div class="portal-card" id="portal-worker" onclick="selectPortal('worker')">
+          <div class="icon">👷</div>
+          <div class="portal-name">Worker Portal</div>
+          <div class="portal-desc">Submit & track tickets</div>
+        </div>
+        <div class="portal-card" id="portal-admin" onclick="selectPortal('admin')">
+          <div class="icon">🛡️</div>
+          <div class="portal-name">Admin / Tech Portal</div>
+          <div class="portal-desc">Manage tickets & users</div>
+        </div>
+      </div>
+      <div id="portal-error" class="error-msg" style="display:none">Please select a portal.</div>
+      <button class="btn btn-primary" onclick="goToLogin()">Continue →</button>
+    </div>
+
+    <div class="auth-step" id="step-login">
+      <div>
+        <h2 id="login-title">Sign In</h2>
+        <p class="sub" id="login-sub"></p>
+      </div>
+      <div class="form-group">
+        <label class="lbl">Email</label>
+        <input type="email" id="login-email" placeholder="your@company.com" onkeydown="if(event.key==='Enter')doLogin()">
+      </div>
+      <div class="form-group">
+        <label class="lbl">Password</label>
+        <input type="password" id="login-password" placeholder="••••••••" onkeydown="if(event.key==='Enter')doLogin()">
+      </div>
+      <div id="login-error" class="error-msg" style="display:none"></div>
+      <button class="btn btn-primary" id="btn-login" onclick="doLogin()">Sign In</button>
+      <div class="auth-switch">
+        <a onclick="showStep('step-forgot')">Forgot password?</a> &nbsp;·&nbsp;
+        <a onclick="showStep('step-portal')">← Back</a>
+      </div>
+    </div>
+
+    <div class="auth-step" id="step-otp">
+      <div>
+        <h2>Two-Factor Auth</h2>
+        <p class="sub" id="otp-msg">Enter the 6-digit code sent to your email.</p>
+      </div>
+      <div class="otp-row">
+        <input class="otp-digit" maxlength="1" oninput="otpInput(this,0)" onkeydown="otpKey(event,0)">
+        <input class="otp-digit" maxlength="1" oninput="otpInput(this,1)" onkeydown="otpKey(event,1)">
+        <input class="otp-digit" maxlength="1" oninput="otpInput(this,2)" onkeydown="otpKey(event,2)">
+        <input class="otp-digit" maxlength="1" oninput="otpInput(this,3)" onkeydown="otpKey(event,3)">
+        <input class="otp-digit" maxlength="1" oninput="otpInput(this,4)" onkeydown="otpKey(event,4)">
+        <input class="otp-digit" maxlength="1" oninput="otpInput(this,5)" onkeydown="otpKey(event,5)">
+      </div>
+      <div class="otp-timer">Code expires in <span id="otp-countdown">10:00</span></div>
+      <div id="otp-error" class="error-msg" style="display:none"></div>
+      <button class="btn btn-primary" id="btn-otp" onclick="doVerifyOTP()">Verify Code</button>
+      <div class="auth-switch"><a onclick="showStep('step-login')">← Back to login</a></div>
+    </div>
+
+    <div class="auth-step" id="step-forgot">
+      <div>
+        <h2>Reset Password</h2>
+        <p class="sub">Enter your email and we'll send a reset link.</p>
+      </div>
+      <div class="form-group">
+        <label class="lbl">Email</label>
+        <input type="email" id="forgot-email" placeholder="your@company.com">
+      </div>
+      <div id="forgot-msg" class="info-msg" style="display:none"></div>
+      <button class="btn btn-primary" onclick="doForgot()">Send Reset Link</button>
+      <div class="auth-switch"><a onclick="showStep('step-login')">← Back to login</a></div>
+    </div>
+  </div>
+</div>
+
+<div class="footer">Built by <strong style="color:var(--text);margin-left:4px">Austin Kudoma</strong></div>
+<div class="toast-container" id="toasts"></div>
+<script src="shared/utils.js"></script>
+<script>
+let selectedPortal = null;
+let pendingUserId  = null;
+const WORKER_ROLES = ['user'];
+const ADMIN_ROLES  = ['admin', 'technician'];
+
+function selectPortal(p) {
+  selectedPortal = p;
+  document.querySelectorAll('.portal-card').forEach(c => c.classList.remove('selected'));
+  document.getElementById('portal-' + p).classList.add('selected');
+  document.getElementById('portal-error').style.display = 'none';
+}
+
+function goToLogin() {
+  if (!selectedPortal) { document.getElementById('portal-error').style.display = 'block'; return; }
+  document.getElementById('login-title').textContent = selectedPortal === 'worker' ? 'Worker Portal' : 'Admin / Tech Portal';
+  document.getElementById('login-sub').textContent   = selectedPortal === 'worker' ? 'Sign in to submit and track your tickets' : 'Sign in to manage tickets, users, and reports';
+  showStep('step-login');
+  setTimeout(() => document.getElementById('login-email').focus(), 100);
+}
+
+async function doLogin() {
+  const email    = document.getElementById('login-email').value.trim();
+  const password = document.getElementById('login-password').value;
+  const errEl    = document.getElementById('login-error');
+  const btn      = document.getElementById('btn-login');
+  errEl.style.display = 'none';
+  if (!email || !password) { errEl.textContent = 'Email and password required.'; errEl.style.display = 'block'; return; }
+  btn.disabled = true; btn.textContent = 'Signing in…';
+  try {
+    const res  = await fetch('http://localhost:3000/api/auth/login', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ email, password }) });
+    const data = await res.json();
+    if (!res.ok) { errEl.textContent = data.error; errEl.style.display = 'block'; return; }
+
+    if (data.requires2FA) {
+      pendingUserId = data.userId;
+      document.getElementById('otp-msg').textContent = data.message;
+      startCountdown('otp-countdown');
+      clearOTP();
+      showStep('step-otp');
+      setTimeout(() => document.querySelector('.otp-digit').focus(), 100);
+      return;
+    }
+
+    if (selectedPortal === 'worker' && !WORKER_ROLES.includes(data.user.role)) {
+      errEl.textContent = 'This account does not have worker access. Use the Admin/Tech portal.';
+      errEl.style.display = 'block'; return;
+    }
+    if (selectedPortal === 'admin' && !ADMIN_ROLES.includes(data.user.role)) {
+      errEl.textContent = 'This account does not have admin or technician access. Use the Worker portal.';
+      errEl.style.display = 'block'; return;
+    }
+
+    setSession(data.token, data.user);
+    window.location.href = selectedPortal === 'worker' ? 'worker/index.html' : 'admin/index.html';
+  } catch { errEl.textContent = 'Cannot reach server. Is the backend running?'; errEl.style.display = 'block'; }
+  finally { btn.disabled = false; btn.textContent = 'Sign In'; }
+}
+
+async function doVerifyOTP() {
+  const otp = getOTPValue();
+  const errEl = document.getElementById('otp-error');
+  const btn   = document.getElementById('btn-otp');
+  errEl.style.display = 'none';
+  if (otp.length < 6) { errEl.textContent = 'Enter all 6 digits.'; errEl.style.display = 'block'; return; }
+  btn.disabled = true; btn.textContent = 'Verifying…';
+  try {
+    const res  = await fetch('http://localhost:3000/api/auth/verify-otp', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ userId: pendingUserId, otp }) });
+    const data = await res.json();
+    if (!res.ok) { errEl.textContent = data.error; errEl.style.display = 'block'; clearOTP(); document.querySelector('.otp-digit').focus(); return; }
+    setSession(data.token, data.user);
+    window.location.href = selectedPortal === 'worker' ? 'worker/index.html' : 'admin/index.html';
+  } catch { errEl.textContent = 'Cannot reach server.'; errEl.style.display = 'block'; }
+  finally { btn.disabled = false; btn.textContent = 'Verify Code'; }
+}
+
+async function doForgot() {
+  const email = document.getElementById('forgot-email').value.trim();
+  const msgEl = document.getElementById('forgot-msg');
+  if (!email) return;
+  const res = await fetch('http://localhost:3000/api/auth/forgot-password', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ email }) });
+  const data = await res.json();
+  msgEl.textContent = data.message;
+  msgEl.style.display = 'block';
+}
+</script>
+</body>
+</html>

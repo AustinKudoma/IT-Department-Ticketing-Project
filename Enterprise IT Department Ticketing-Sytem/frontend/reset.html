@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>HelpDesk — Reset Password</title>
+  <link rel="stylesheet" href="shared/style.css">
+  <script src="shared/utils.js"></script>
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-logo">HELPDESK <span>/ enterprise</span></div>
+    <h2>Set New Password</h2>
+    <p class="sub">Enter your new password below.</p>
+    <div class="form-group">
+      <label class="lbl">New Password</label>
+      <input type="password" id="new-pass" placeholder="Min 8 characters">
+    </div>
+    <div class="form-group">
+      <label class="lbl">Confirm Password</label>
+      <input type="password" id="confirm-pass" placeholder="Repeat password">
+    </div>
+    <div id="msg" class="error-msg" style="display:none"></div>
+    <button class="btn btn-primary" onclick="doReset()">Reset Password</button>
+    <div class="auth-switch"><a href="login.html">← Back to login</a></div>
+  </div>
+</div>
+<div class="footer">Built by <strong style="color:var(--text);margin-left:4px">Austin Kudoma</strong></div>
+<script>
+const params = new URLSearchParams(window.location.search);
+const token  = params.get('token');
+if (!token) { document.getElementById('msg').textContent = 'Invalid or missing reset token.'; document.getElementById('msg').style.display='block'; }
+
+async function doReset() {
+  const np = document.getElementById('new-pass').value;
+  const cp = document.getElementById('confirm-pass').value;
+  const el = document.getElementById('msg');
+  el.style.display='none'; el.className='error-msg';
+  if (!np || np.length < 8) { el.textContent='Password must be at least 8 characters.'; el.style.display='block'; return; }
+  if (np !== cp) { el.textContent='Passwords do not match.'; el.style.display='block'; return; }
+  const res  = await fetch('http://localhost:3000/api/auth/reset-password', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ token, password: np }) });
+  const data = await res.json();
+  if (res.ok) { el.className='success-msg'; el.textContent=data.message+' Redirecting to login…'; el.style.display='block'; setTimeout(()=>window.location.href='login.html',2000); }
+  else { el.textContent=data.error; el.style.display='block'; }
+}
+</script>
+</body>
+</html>

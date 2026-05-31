@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>HelpDesk — Worker Portal</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
+  <script src="../shared/utils.js"></script>
+</head>
+<body>
+<div class="app" id="app">
+
+  <div class="topbar">
+    <div class="logo">HELPDESK <span>/</span></div>
+    <span class="logo-role">Worker</span>
+    <div class="divider-v"></div>
+    <div class="nav-tabs">
+      <button class="nav-tab active" onclick="showView('my-tickets',this)">My Tickets</button>
+      <button class="nav-tab" onclick="showView('new-ticket',this)">+ New Ticket</button>
+      <button class="nav-tab" onclick="showView('knowledge-base',this)">Knowledge Base</button>
+      <button class="nav-tab" onclick="showView('my-assets',this)">My Assets</button>
+      <button class="nav-tab" onclick="showView('settings',this)">Settings</button>
+    </div>
+    <div class="topbar-right">
+      <button class="notif-btn" onclick="toggleNotif()" title="Notifications">🔔<span class="notif-badge" id="notif-count" style="display:none">0</span></button>
+      <div class="user-chip">
+        <div class="avatar" id="user-avatar">?</div>
+        <span id="user-name"></span>
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="logout()">Sign out</button>
+    </div>
+  </div>
+
+  <div class="main-body">
+
+    <aside class="sidebar">
+      <div>
+        <div class="sidebar-label">Filter by Status</div>
+        <button class="sidebar-btn active" onclick="filterStatus('',this)">All <span class="sidebar-count" id="sc-all">0</span></button>
+        <button class="sidebar-btn" onclick="filterStatus('Open',this)">Open <span class="sidebar-count" id="sc-open">0</span></button>
+        <button class="sidebar-btn" onclick="filterStatus('Assigned',this)">Assigned <span class="sidebar-count" id="sc-assigned">0</span></button>
+        <button class="sidebar-btn" onclick="filterStatus('In Progress',this)">In Progress <span class="sidebar-count" id="sc-inprogress">0</span></button>
+        <button class="sidebar-btn" onclick="filterStatus('Pending',this)">Pending <span class="sidebar-count" id="sc-pending">0</span></button>
+        <button class="sidebar-btn" onclick="filterStatus('Resolved',this)">Resolved <span class="sidebar-count" id="sc-resolved">0</span></button>
+        <button class="sidebar-btn" onclick="filterStatus('Closed',this)">Closed <span class="sidebar-count" id="sc-closed">0</span></button>
+      </div>
+      <div>
+        <div class="sidebar-label">Priority</div>
+        <button class="sidebar-btn" onclick="filterPriority('Critical',this)">🔴 Critical</button>
+        <button class="sidebar-btn" onclick="filterPriority('High',this)">🟠 High</button>
+        <button class="sidebar-btn" onclick="filterPriority('Medium',this)">🔵 Medium</button>
+        <button class="sidebar-btn" onclick="filterPriority('Low',this)">🟢 Low</button>
+      </div>
+    </aside>
+
+    <div class="content" id="view-my-tickets">
+      <div class="stats-grid">
+        <div class="stat-card"><div class="stat-label">My Tickets</div><div class="stat-val" id="st-total" style="color:var(--text)">—</div></div>
+        <div class="stat-card"><div class="stat-label">Open</div><div class="stat-val" id="st-open" style="color:var(--accent2)">—</div></div>
+        <div class="stat-card"><div class="stat-label">In Progress</div><div class="stat-val" id="st-progress" style="color:var(--warn)">—</div></div>
+        <div class="stat-card"><div class="stat-label">Resolved</div><div class="stat-val" id="st-resolved" style="color:var(--success)">—</div></div>
+      </div>
+      <div class="content-hdr">
+        <h1 id="list-heading">My Tickets</h1>
+        <div class="content-hdr-right">
+          <input class="search-input" id="search-q" placeholder="Search…" oninput="renderTickets()">
+          <button class="btn btn-primary btn-sm" onclick="showView('new-ticket',null)">+ New Ticket</button>
+        </div>
+      </div>
+      <div style="overflow-y:auto;flex:1">
+        <table class="data-table">
+          <thead><tr><th>ID</th><th>Title</th><th>Category</th><th>Priority</th><th>Status</th><th>SLA</th><th>Updated</th></tr></thead>
+          <tbody id="ticket-tbody"></tbody>
+        </table>
+        <div id="tickets-empty" class="empty-state" style="display:none"><div class="empty-icon">📭</div><p>No tickets found.</p></div>
+        <div id="tickets-loading" class="loading-msg">Loading your tickets…</div>
+      </div>
+    </div>
+
+    <div class="content" id="view-new-ticket" style="display:none">
+      <div class="content-hdr"><h1>New Support Ticket</h1></div>
+      <div style="padding:24px;max-width:700px;overflow-y:auto">
+        <!-- AI suggestion banner -->
+        <div id="ai-suggest-box" style="display:none;background:rgba(139,92,246,.08);border:1px solid rgba(139,92,246,.25);border-radius:8px;padding:14px;margin-bottom:16px">
+          <div style="font-size:12px;color:#a78bfa;font-weight:600;margin-bottom:8px">🤖 AI Suggestions</div>
+          <div id="ai-category-suggest" style="font-size:13px;color:var(--muted);margin-bottom:6px"></div>
+          <div id="ai-steps" style="font-size:13px"></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:14px">
+          <div class="form-group">
+            <label class="lbl">Title *</label>
+            <input type="text" id="nt-title" placeholder="Brief summary of your issue" maxlength="200" oninput="debounceAI()">
+          </div>
+          <div class="form-group">
+            <label class="lbl">Description *</label>
+            <textarea id="nt-desc" placeholder="Describe the issue in detail…" rows="5" oninput="debounceAI()"></textarea>
+          </div>
+          <div class="field-2">
+            <div class="form-group">
+              <label class="lbl">Category *</label>
+              <select id="nt-cat"><option>Hardware</option><option>Software</option><option>Network</option><option>Accounts</option><option>Security</option></select>
+            </div>
+            <div class="form-group">
+              <label class="lbl">Priority</label>
+              <select id="nt-priority"><option>Low</option><option selected>Medium</option><option>High</option><option>Critical</option></select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="lbl">Department</label>
+            <select id="nt-dept"><option>IT</option><option>HR</option><option>Finance</option><option>Operations</option><option>Security</option></select>
+          </div>
+          <div class="form-group">
+            <label class="lbl">Attachment (optional)</label>
+            <input type="file" id="nt-file" style="padding:6px;font-size:13px" accept=".jpg,.jpeg,.png,.pdf,.txt,.log,.docx,.xlsx">
+          </div>
+          <div id="nt-error" class="error-msg" style="display:none"></div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-primary" id="btn-submit" onclick="submitTicket()">Submit Ticket</button>
+            <button class="btn btn-ghost" onclick="showView('my-tickets',null)">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="content" id="view-knowledge-base" style="display:none">
+      <div class="content-hdr">
+        <h1>Knowledge Base</h1>
+        <div class="content-hdr-right">
+          <input class="search-input" id="kb-search" placeholder="Search articles…" oninput="loadKB()">
+        </div>
+      </div>
+      <div id="kb-content" style="padding:20px;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;overflow-y:auto;flex:1"></div>
+    </div>
+
+    <div class="content" id="view-my-assets" style="display:none">
+      <div class="content-hdr"><h1>My Assets</h1></div>
+      <div id="assets-content" style="padding:20px;overflow-y:auto;flex:1">
+        <div class="loading-msg" id="assets-loading">Loading assets…</div>
+        <div id="assets-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px"></div>
+      </div>
+    </div>
+
+    <div class="content" id="view-settings" style="display:none">
+      <div class="content-hdr"><h1>Account Settings</h1></div>
+      <div style="padding:24px;max-width:500px;display:flex;flex-direction:column;gap:20px">
+        <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:20px">
+          <h3 style="margin-bottom:14px;font-size:15px">Change Password</h3>
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <div class="form-group"><label class="lbl">Current Password</label><input type="password" id="cp-current"></div>
+            <div class="form-group"><label class="lbl">New Password</label><input type="password" id="cp-new"></div>
+            <div id="cp-msg" class="error-msg" style="display:none"></div>
+            <button class="btn btn-primary btn-sm" onclick="changePassword()">Update Password</button>
+          </div>
+        </div>
+        <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:20px">
+          <h3 style="margin-bottom:6px;font-size:15px">Two-Factor Authentication</h3>
+          <p style="color:var(--muted);font-size:13px;margin-bottom:14px">Add an extra layer of security to your account.</p>
+          <button class="btn btn-ghost btn-sm" id="btn-2fa" onclick="toggle2FA()">Loading…</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="overlay" id="ticket-modal" onclick="closeModal(event,'ticket-modal')">
+  <div class="modal modal-lg" onclick="event.stopPropagation()">
+    <div class="modal-hdr">
+      <div>
+        <span id="m-shortid" class="ticket-id"></span>
+        <h2 id="m-title" style="margin-top:4px"></h2>
+      </div>
+      <button class="close-btn" onclick="closeOverlay('ticket-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="detail-grid" id="m-meta"></div>
+      <div>
+        <div class="section-title">SLA</div>
+        <div id="m-sla"></div>
+      </div>
+      <div>
+        <div class="section-title">Description</div>
+        <div class="desc-block" id="m-desc"></div>
+      </div>
+      <div>
+        <div class="section-title">Activity Timeline</div>
+        <div id="m-activity"></div>
+      </div>
+      <div>
+        <div class="section-title">Comments (<span id="m-ccount">0</span>)</div>
+        <div id="m-comments"></div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <textarea id="m-comment-input" placeholder="Add a comment…" rows="2" style="flex:1;min-height:auto"></textarea>
+          <button class="btn btn-ghost btn-sm" onclick="postComment()" style="align-self:flex-end">Post</button>
+        </div>
+      </div>
+      <div>
+        <div class="section-title">Attachments (<span id="m-acount">0</span>)</div>
+        <div id="m-attachments"></div>
+        <div style="margin-top:8px">
+          <input type="file" id="m-file-upload" style="font-size:12px">
+          <button class="btn btn-ghost btn-sm" onclick="uploadAttachment()" style="margin-top:6px">Upload</button>
+        </div>
+      </div>
+      <div>
+        <div class="section-title">Live Chat with Support</div>
+        <div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;overflow:hidden">
+          <div class="chat-window">
+            <div class="chat-messages" id="chat-messages"></div>
+            <div class="chat-input-row">
+              <input type="text" id="chat-input" placeholder="Type a message…" onkeydown="if(event.key==='Enter')sendChat()">
+              <button class="btn btn-primary btn-sm" onclick="sendChat()">Send</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="rating-section" style="display:none">
+        <div class="section-title">Rate This Resolution</div>
+        <div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:14px">
+          <div class="stars" id="star-row"></div>
+          <textarea id="rating-note" placeholder="Optional note…" rows="2" style="margin-top:10px"></textarea>
+          <button class="btn btn-primary btn-sm" style="margin-top:8px" onclick="submitRating()">Submit Rating</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="notif-panel" id="notif-panel">
+  <div class="notif-panel-hdr">
+    <span style="font-size:14px;font-weight:600">Notifications</span>
+    <button class="btn btn-ghost btn-xs" onclick="markAllRead()">Mark all read</button>
+  </div>
+  <div class="notif-list" id="notif-list"></div>
+</div>
+
+<button class="bot-fab" onclick="toggleChatbot()" title="AI Assistant">🤖</button>
+<div class="chatbot-panel" id="chatbot-panel">
+  <div class="chatbot-hdr">
+    <div class="bot-avatar">🤖</div>
+    <h3>AI Assistant</h3>
+    <button class="close-btn" onclick="toggleChatbot()">✕</button>
+  </div>
+  <div class="chat-messages" id="bot-messages" style="height:280px;padding:12px"></div>
+  <div class="chat-input-row" style="border-top:1px solid var(--border)">
+    <input type="text" id="bot-input" placeholder="Ask me anything…" onkeydown="if(event.key==='Enter')sendBot()">
+    <button class="btn btn-primary btn-sm" onclick="sendBot()">Send</button>
+  </div>
+</div>
+
+<div class="footer">Worker Portal · Built by <strong style="color:var(--text);margin-left:4px">Austin Kudoma</strong></div>
+<div class="toast-container" id="toasts"></div>
+
+<script>
+loadSession();
+const user = getUser();
+if (!user || !['user'].includes(user.role)) { window.location.href = '../login.html'; }
+
+document.getElementById('user-name').textContent = user.name;
+document.getElementById('user-avatar').textContent = user.name.charAt(0).toUpperCase();
+document.getElementById('btn-2fa').textContent = '...';
+
+connectSocket();
+const socket = getSocket();
+if (socket) {
+  socket.on('chat:message', msg => renderChatMsg(msg));
+}
+
+let allTickets = [], filterSt = '', filterPr = '';
+let currentTicketId = null;
+let ratingValue = 0;
+let botHistory = [];
+let _aiTimer = null;
+
+showView('my-tickets', null);
+loadTickets();
+loadNotifications();
+load2FAStatus();
+
+function showView(name, btn) {
+  document.querySelectorAll('.content').forEach(c => c.style.display = 'none');
+  document.getElementById('view-' + name).style.display = 'flex';
+  document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  if (name === 'knowledge-base') loadKB();
+  if (name === 'my-assets')      loadMyAssets();
+  if (name === 'my-tickets')     loadTickets();
+}
+
+async function loadTickets() {
+  document.getElementById('tickets-loading').style.display = 'block';
+  const data = await apiGet('/tickets?limit=200');
+  if (!data) return;
+  allTickets = data.items || [];
+  updateSidebar(data);
+  renderTickets();
+  document.getElementById('tickets-loading').style.display = 'none';
+}
+
+function updateSidebar(data) {
+  const items = data.items || [];
+  const cnt = s => items.filter(t => t.status === s).length;
+  document.getElementById('sc-all').textContent        = items.length;
+  document.getElementById('sc-open').textContent       = cnt('Open');
+  document.getElementById('sc-assigned').textContent   = cnt('Assigned');
+  document.getElementById('sc-inprogress').textContent = cnt('In Progress');
+  document.getElementById('sc-pending').textContent    = cnt('Pending');
+  document.getElementById('sc-resolved').textContent   = cnt('Resolved');
+  document.getElementById('sc-closed').textContent     = cnt('Closed');
+  document.getElementById('st-total').textContent    = items.length;
+  document.getElementById('st-open').textContent     = cnt('Open') + cnt('Assigned');
+  document.getElementById('st-progress').textContent = cnt('In Progress');
+  document.getElementById('st-resolved').textContent = cnt('Resolved');
+}
+
+function filterStatus(s, btn) {
+  filterSt = s; filterPr = '';
+  document.querySelectorAll('.sidebar-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderTickets();
+}
+function filterPriority(p, btn) {
+  filterPr = p; filterSt = '';
+  document.querySelectorAll('.sidebar-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderTickets();
+}
+
+function renderTickets() {
+  let items = [...allTickets];
+  const q = document.getElementById('search-q').value.toLowerCase();
+  if (filterSt)  items = items.filter(t => t.status === filterSt);
+  if (filterPr)  items = items.filter(t => t.priority === filterPr);
+  if (q)         items = items.filter(t => t.title.toLowerCase().includes(q) || t.shortId.toLowerCase().includes(q));
+
+  const tbody = document.getElementById('ticket-tbody');
+  const empty = document.getElementById('tickets-empty');
+  if (!items.length) { tbody.innerHTML = ''; empty.style.display = 'block'; return; }
+  empty.style.display = 'none';
+
+  tbody.innerHTML = items.map(t => `
+    <tr onclick="openTicket('${t.id}')">
+      <td><span class="ticket-id">${esc(t.shortId)}</span></td>
+      <td class="ticket-title-cell"><div class="t">${esc(t.title)}</div><div class="d">${esc(t.description)}</div></td>
+      <td>${typePill(t.category)}</td>
+      <td>${priorityPill(t.priority)}</td>
+      <td>${statusPill(t.status)}</td>
+      <td>${renderSLAMini(t)}</td>
+      <td class="time-ago">${timeAgo(t.updatedAt)}</td>
+    </tr>`).join('');
+}
+
+function renderSLAMini(t) {
+  if (!t.sla?.resolutionDeadline || ['Resolved','Closed'].includes(t.status)) return '<span style="color:var(--muted);font-size:11px">—</span>';
+  const pct = slaPercent(t.sla.resolutionDeadline, t.createdAt);
+  const col = slaColor(pct);
+  return `<div style="width:70px"><div class="sla-bar"><div class="sla-fill" style="width:${pct}%;background:${col}"></div></div><div style="font-size:10px;color:${col};margin-top:2px">${pct}%</div></div>`;
+}
+
+async function openTicket(id) {
+  currentTicketId = id;
+  const t = await apiGet('/tickets/' + id);
+  if (!t) return;
+
+  document.getElementById('m-shortid').textContent = t.shortId;
+  document.getElementById('m-title').textContent   = t.title;
+  document.getElementById('m-desc').textContent    = t.description;
+
+  document.getElementById('m-meta').innerHTML = `
+    <div class="detail-item"><div class="lbl2">Status</div>${statusPill(t.status)}</div>
+    <div class="detail-item"><div class="lbl2">Priority</div>${priorityPill(t.priority)}</div>
+    <div class="detail-item"><div class="lbl2">Category</div>${typePill(t.category)}</div>
+    <div class="detail-item"><div class="lbl2">Department</div><span style="font-size:13px">${esc(t.department)}</span></div>
+    <div class="detail-item"><div class="lbl2">Assigned To</div><span style="font-size:13px">${t.assigneeName || '<span style="color:var(--muted);font-style:italic">Unassigned</span>'}</span></div>
+    <div class="detail-item"><div class="lbl2">Created</div><span class="time-ago">${fmtDate(t.createdAt)}</span></div>`;
+
+  const slaHtml = t.sla ? `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:12px">
+      <div style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:10px">
+        <div style="color:var(--muted);margin-bottom:4px">Response Deadline</div>
+        <div>${fmtDate(t.sla.responseDeadline)}</div>
+        ${t.slaResponseBreached ? '<span class="pill sla-breach">BREACHED</span>' : ''}
+      </div>
+      <div style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:10px">
+        <div style="color:var(--muted);margin-bottom:4px">Resolution Deadline</div>
+        <div>${fmtDate(t.sla.resolutionDeadline)}</div>
+        ${t.slaBreached ? '<span class="pill sla-breach">BREACHED</span>' : ''}
+      </div>
+    </div>` : '<span style="color:var(--muted);font-size:13px">No SLA data</span>';
+  document.getElementById('m-sla').innerHTML = slaHtml;
+
+  document.getElementById('m-activity').innerHTML = (t.activity || []).map(a => `
+    <div class="activity-item">
+      <div class="activity-dot"></div>
+      <div><b>${esc(a.userName)}</b> — ${esc(a.action.replace(/_/g,' '))} <span class="time-ago">${timeAgo(a.createdAt)}</span></div>
+    </div>`).join('') || '<span style="color:var(--muted);font-size:12px">No activity yet</span>';
+
+  renderComments(t.comments || []);
+
+  document.getElementById('m-acount').textContent = (t.attachments||[]).length;
+  document.getElementById('m-attachments').innerHTML = (t.attachments||[]).map(a => `
+    <div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px">
+      <span>📎</span><span>${esc(a.originalName)}</span>
+      <span style="color:var(--muted)">${(a.size/1024).toFixed(1)}KB</span>
+      <a href="http://localhost:3000/uploads/${a.filename}" target="_blank" class="btn btn-ghost btn-xs" style="margin-left:auto">Download</a>
+    </div>`).join('') || '<span style="color:var(--muted);font-size:12px">No attachments</span>';
+
+  const canRate = ['Resolved','Closed'].includes(t.status);
+  document.getElementById('rating-section').style.display = canRate ? 'block' : 'none';
+  if (canRate) renderStars(t.rating || 0);
+
+  document.getElementById('chat-messages').innerHTML = '';
+  if (socket) {
+    socket.emit('join:ticket', t.id);
+    socket.emit('chat:history', t.id, (msgs) => {
+      msgs.forEach(renderChatMsg);
+    });
+  }
+
+  document.getElementById('ticket-modal').classList.add('open');
+}
+
+function renderComments(comments) {
+  document.getElementById('m-ccount').textContent = comments.length;
+  document.getElementById('m-comments').innerHTML = comments.map(c => `
+    <div class="comment-item ${c.isInternal ? 'internal' : ''}">
+      <div class="comment-meta">
+        <span>${esc(c.author || c.authorId)}</span>
+        ${c.isInternal ? '<span class="pill" style="background:rgba(139,92,246,.15);color:#a78bfa;border:1px solid rgba(139,92,246,.3);font-size:9px">Internal</span>' : ''}
+        <span>${timeAgo(c.createdAt)}</span>
+      </div>
+      <div class="comment-body">${esc(c.body)}</div>
+    </div>`).join('') || '<span style="color:var(--muted);font-size:12px">No comments yet.</span>';
+}
+
+async function postComment() {
+  const body = document.getElementById('m-comment-input').value.trim();
+  if (!body) return;
+  const res = await apiPost('/tickets/' + currentTicketId + '/comments', { body });
+  if (res?.ok) {
+    document.getElementById('m-comment-input').value = '';
+    const t = await apiGet('/tickets/' + currentTicketId);
+    if (t) renderComments(t.comments || []);
+    toast('Comment posted', 'success');
+  }
+}
+
+async function uploadAttachment() {
+  const file = document.getElementById('m-file-upload').files[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('file', file);
+  const res = await fetch(`http://localhost:3000/api/tickets/${currentTicketId}/attachments`, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + getToken() }, body: fd
+  });
+  if (res.ok) { toast('Uploaded', 'success'); openTicket(currentTicketId); }
+  else toast('Upload failed', 'error');
+}
+
+function sendChat() {
+  const body = document.getElementById('chat-input').value.trim();
+  if (!body || !socket) return;
+  socket.emit('chat:message', { ticketId: currentTicketId, body });
+  document.getElementById('chat-input').value = '';
+}
+
+function renderChatMsg(msg) {
+  const mine = msg.senderId === user.id;
+  const el = document.createElement('div');
+  el.className = `chat-msg ${mine ? 'mine' : 'theirs'}`;
+  el.innerHTML = `<div class="chat-sender">${mine ? 'You' : esc(msg.senderName)}</div>${esc(msg.body)}`;
+  const container = document.getElementById('chat-messages');
+  if (container) { container.appendChild(el); container.scrollTop = container.scrollHeight; }
+}
+
+function renderStars(current) {
+  ratingValue = current;
+  document.getElementById('star-row').innerHTML = [1,2,3,4,5].map(n =>
+    `<span class="star ${n <= current ? 'on' : ''}" onclick="setRating(${n})">${n <= current ? '★' : '☆'}</span>`
+  ).join('');
+}
+function setRating(n) { renderStars(n); }
+async function submitRating() {
+  if (!ratingValue) { toast('Select a star rating', 'error'); return; }
+  const note = document.getElementById('rating-note').value;
+  const res = await apiPost('/tickets/' + currentTicketId + '/rate', { rating: ratingValue, note });
+  if (res?.ok) toast('Rating submitted. Thank you!', 'success');
+}
+
+function debounceAI() {
+  clearTimeout(_aiTimer);
+  _aiTimer = setTimeout(runAI, 1200);
+}
+
+async function runAI() {
+  const title = document.getElementById('nt-title').value.trim();
+  const desc  = document.getElementById('nt-desc').value.trim();
+  if (title.length < 5) return;
+  const [catRes, sugRes] = await Promise.all([
+    apiPost('/ai/categorize', { title, description: desc }),
+    apiPost('/ai/suggest', { title, description: desc })
+  ]);
+  if (catRes?.ok) {
+    const cat = await catRes.json();
+    document.getElementById('nt-cat').value = cat.category || 'Software';
+    document.getElementById('nt-priority').value = cat.priority || 'Medium';
+    document.getElementById('ai-category-suggest').textContent = `💡 AI suggests: ${cat.category} · ${cat.priority} priority · "${cat.summary}"`;
+  }
+  if (sugRes?.ok) {
+    const sug = await sugRes.json();
+    const steps = (sug.suggestions || []).map((s,i) => `<div style="margin-bottom:6px"><b>${i+1}. ${esc(s.step)}</b><br><span style="color:var(--muted)">${esc(s.detail)}</span></div>`).join('');
+    const kb = (sug.kbArticles || []).map(a => `<a onclick="showKBArticle('${a.id}')" style="color:var(--accent2);cursor:pointer;font-size:12px">📄 ${esc(a.title)}</a>`).join(' ');
+    document.getElementById('ai-steps').innerHTML = steps + (kb ? `<div style="margin-top:8px">${kb}</div>` : '');
+  }
+  document.getElementById('ai-suggest-box').style.display = 'block';
+}
+
+async function submitTicket() {
+  const title       = document.getElementById('nt-title').value.trim();
+  const description = document.getElementById('nt-desc').value.trim();
+  const category    = document.getElementById('nt-cat').value;
+  const priority    = document.getElementById('nt-priority').value;
+  const department  = document.getElementById('nt-dept').value;
+  const errEl       = document.getElementById('nt-error');
+  const btn         = document.getElementById('btn-submit');
+  errEl.style.display = 'none';
+  if (!title || title.length < 3)         { errEl.textContent = 'Title must be at least 3 characters.'; errEl.style.display = 'block'; return; }
+  if (!description || description.length < 10) { errEl.textContent = 'Description must be at least 10 characters.'; errEl.style.display = 'block'; return; }
+  btn.disabled = true; btn.textContent = 'Submitting…';
+  try {
+    const res = await apiPost('/tickets', { title, description, category, priority, department });
+    if (!res?.ok) { const d = await res.json(); errEl.textContent = d.error || 'Failed'; errEl.style.display = 'block'; return; }
+    const ticket = await res.json();
+    const file = document.getElementById('nt-file').files[0];
+    if (file) {
+      const fd = new FormData(); fd.append('file', file);
+      await fetch(`http://localhost:3000/api/tickets/${ticket.id}/attachments`, { method: 'POST', headers: { Authorization: 'Bearer ' + getToken() }, body: fd });
+    }
+    toast('Ticket submitted successfully!', 'success');
+    document.getElementById('nt-title').value = ''; document.getElementById('nt-desc').value = '';
+    document.getElementById('ai-suggest-box').style.display = 'none';
+    showView('my-tickets', document.querySelectorAll('.nav-tab')[0]);
+    loadTickets();
+  } finally { btn.disabled = false; btn.textContent = 'Submit Ticket'; }
+}
+
+async function loadKB() {
+  const q = document.getElementById('kb-search')?.value || '';
+  const data = await apiGet('/kb' + (q ? '?q=' + encodeURIComponent(q) : ''));
+  const container = document.getElementById('kb-content');
+  if (!data || !data.length) { container.innerHTML = '<div class="empty-state"><div class="empty-icon">📚</div><p>No articles found.</p></div>'; return; }
+  container.innerHTML = data.map(a => `
+    <div onclick="showKBArticle('${a.id}')" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px;cursor:pointer;transition:all .12s" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+      <div style="font-size:13px;font-weight:600;margin-bottom:6px">${esc(a.title)}</div>
+      <div>${typePill(a.category)}</div>
+      <div style="color:var(--muted);font-size:12px;margin-top:8px">${esc(a.body.slice(0,100))}…</div>
+      <div class="time-ago" style="margin-top:8px">${timeAgo(a.createdAt)}</div>
+    </div>`).join('');
+}
+
+async function showKBArticle(id) {
+  const a = await apiGet('/kb/' + id);
+  if (!a) return;
+  openOverlay('kb-modal');
+  document.getElementById('kb-modal-title').textContent = a.title;
+  document.getElementById('kb-modal-body').textContent  = a.body;
+}
+
+async function loadMyAssets() {
+  document.getElementById('assets-loading').style.display = 'block';
+  const data = await apiGet('/assets?assignedTo=' + user.id);
+  document.getElementById('assets-loading').style.display = 'none';
+  const grid = document.getElementById('assets-grid');
+  if (!data?.length) { grid.innerHTML = '<div class="empty-state"><div class="empty-icon">💻</div><p>No assets assigned to you.</p></div>'; return; }
+  grid.innerHTML = data.map(a => `
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px">
+      <div style="font-size:20px;margin-bottom:8px">${a.type==='Computer'?'💻':a.type==='Printer'?'🖨️':a.type==='Router'?'🌐':'📦'}</div>
+      <div style="font-weight:600;font-size:14px">${esc(a.name)}</div>
+      <div style="color:var(--muted);font-size:12px;margin-top:4px">${esc(a.type)} · ${esc(a.serial||'—')}</div>
+      <div style="font-size:11px;color:var(--muted);margin-top:6px">QR: ${esc(a.qrCode)}</div>
+    </div>`).join('');
+}
+
+async function load2FAStatus() {
+  const me = await apiGet('/users/me');
+  if (me) document.getElementById('btn-2fa').textContent = me.twoFAEnabled ? 'Disable 2FA' : 'Enable 2FA';
+}
+async function toggle2FA() {
+  const res = await apiPost('/auth/toggle-2fa', {});
+  if (res?.ok) { const d = await res.json(); document.getElementById('btn-2fa').textContent = d.twoFAEnabled ? 'Disable 2FA' : 'Enable 2FA'; toast('2FA ' + (d.twoFAEnabled ? 'enabled' : 'disabled'), 'success'); }
+}
+async function changePassword() {
+  const current = document.getElementById('cp-current').value;
+  const np      = document.getElementById('cp-new').value;
+  const msgEl   = document.getElementById('cp-msg');
+  msgEl.style.display = 'none';
+  const res = await apiPost('/auth/change-password', { currentPassword: current, newPassword: np });
+  if (!res) return;
+  const data = await res.json();
+  if (res.ok) { msgEl.className = 'success-msg'; msgEl.textContent = data.message; }
+  else        { msgEl.className = 'error-msg';   msgEl.textContent = data.error;   }
+  msgEl.style.display = 'block';
+}
+
+async function loadNotifications() {
+  const data = await apiGet('/notifications');
+  if (!data) return;
+  const unread = data.filter(n => !n.read).length;
+  const badge  = document.getElementById('notif-count');
+  badge.textContent = unread;
+  badge.style.display = unread ? 'flex' : 'none';
+  document.getElementById('notif-list').innerHTML = data.map(n => `
+    <div class="notif-item ${n.read ? '' : 'unread'}" onclick="readNotif('${n.id}')">
+      <div>${esc(n.message)}</div>
+      <div class="notif-time">${timeAgo(n.createdAt)}</div>
+    </div>`).join('') || '<div style="padding:20px;color:var(--muted);text-align:center;font-size:13px">No notifications</div>';
+}
+async function readNotif(id) {
+  await apiPatch('/notifications/' + id + '/read', {});
+  loadNotifications();
+}
+async function markAllRead() {
+  await apiPatch('/notifications/read-all', {});
+  loadNotifications();
+  document.getElementById('notif-panel').classList.remove('open');
+}
+function toggleNotif() { document.getElementById('notif-panel').classList.toggle('open'); loadNotifications(); }
+
+function toggleChatbot() { document.getElementById('chatbot-panel').classList.toggle('open'); }
+function addBotMsg(text, role) {
+  const container = document.getElementById('bot-messages');
+  const el = document.createElement('div');
+  el.className = `chat-msg ${role === 'user' ? 'mine' : 'theirs'}`;
+  el.innerHTML = `<div class="chat-sender">${role === 'user' ? 'You' : '🤖 Assistant'}</div>${esc(text)}`;
+  container.appendChild(el);
+  container.scrollTop = container.scrollHeight;
+}
+async function sendBot() {
+  const msg = document.getElementById('bot-input').value.trim();
+  if (!msg) return;
+  document.getElementById('bot-input').value = '';
+  addBotMsg(msg, 'user');
+  botHistory.push({ role: 'user', content: msg });
+  const res = await apiPost('/ai/chat', { message: msg, history: botHistory });
+  if (res?.ok) {
+    const data = await res.json();
+    addBotMsg(data.reply, 'assistant');
+    botHistory.push({ role: 'assistant', content: data.reply });
+  }
+}
+function closeModal(e, id) { if (e.target === document.getElementById(id)) closeOverlay(id); }
+function closeOverlay(id)  { document.getElementById(id).classList.remove('open'); }
+function openOverlay(id)   { document.getElementById(id).classList.add('open'); }
+function logout() { clearSession(); window.location.href = '../login.html'; }
+</script>
+
+<div class="overlay" id="kb-modal" onclick="closeModal(event,'kb-modal')">
+  <div class="modal" onclick="event.stopPropagation()">
+    <div class="modal-hdr"><h2 id="kb-modal-title"></h2><button class="close-btn" onclick="closeOverlay('kb-modal')">✕</button></div>
+    <div class="modal-body"><div class="desc-block" id="kb-modal-body"></div></div>
+  </div>
+</div>
+</body>
+</html>
